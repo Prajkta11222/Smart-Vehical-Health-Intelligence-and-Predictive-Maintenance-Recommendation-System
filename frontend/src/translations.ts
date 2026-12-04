@@ -102,8 +102,14 @@ export interface TranslationSet {
   // Alerts & Validation
   errorFetchSummary: string;
   errorFetchShap: string;
+  errorFetchHistory: string;
+  errorFetchRecommendations: string;
+  errorFetchModel: string;
+  errorFetchDataset: string;
+  errorFetchVehicle: string;
   errorSelectVehicle: string;
   errorAnalysisFailed: string;
+  errorReportFailed: string;
   reportSuccess: string;
 }
 
@@ -199,8 +205,14 @@ export const translations: Record<Language, TranslationSet> = {
 
     errorFetchSummary: 'Analysis service is unavailable. Verify that FastAPI is running.',
     errorFetchShap: 'SHAP artifact is unavailable.',
+    errorFetchHistory: 'Prediction history could not be loaded.',
+    errorFetchRecommendations: 'Vehicle recommendations could not be loaded.',
+    errorFetchModel: 'Model information could not be loaded.',
+    errorFetchDataset: 'Dataset information could not be loaded.',
+    errorFetchVehicle: 'Vehicle details could not be loaded.',
     errorSelectVehicle: 'Select a real vehicle dataset record before analyzing.',
     errorAnalysisFailed: 'Vehicle analysis failed. Please verify the backend service.',
+    errorReportFailed: 'The vehicle report could not be generated.',
     reportSuccess: 'Vehicle Health Report PDF generated successfully!',
   },
 
@@ -295,8 +307,14 @@ export const translations: Record<Language, TranslationSet> = {
 
     errorFetchSummary: 'विश्लेषण सेवा अनुपलब्ध है। कृपया सुनिश्चित करें कि FastAPI चालू है।',
     errorFetchShap: 'SHAP विश्लेषण अनुपलब्ध है।',
+    errorFetchHistory: 'पूर्वानुमान इतिहास लोड नहीं हो सका।',
+    errorFetchRecommendations: 'वाहन की सिफारिशें लोड नहीं हो सकीं।',
+    errorFetchModel: 'मॉडल जानकारी लोड नहीं हो सकी।',
+    errorFetchDataset: 'डेटासेट जानकारी लोड नहीं हो सकी।',
+    errorFetchVehicle: 'वाहन विवरण लोड नहीं हो सका।',
     errorSelectVehicle: 'विश्लेषण से पहले कृपया एक वास्तविक वाहन चुनें।',
     errorAnalysisFailed: 'वाहन विश्लेषण विफल रहा। कृपया बैकएंड सेवा जांचें।',
+    errorReportFailed: 'वाहन रिपोर्ट तैयार नहीं हो सकी।',
     reportSuccess: 'वाहन स्वास्थ्य रिपोर्ट पीडीएफ सफलतापूर्वक तैयार की गई!',
   },
 
@@ -391,8 +409,14 @@ export const translations: Record<Language, TranslationSet> = {
 
     errorFetchSummary: 'विश्लेषण सेवा उपलब्ध नाही. कृपया FastAPI चालू असल्याची खात्री करा.',
     errorFetchShap: 'SHAP विश्लेषण उपलब्ध नाही.',
+    errorFetchHistory: 'भविष्यवाणी इतिहास लोड करता आला नाही.',
+    errorFetchRecommendations: 'वाहनासाठीच्या शिफारसी लोड करता आल्या नाहीत.',
+    errorFetchModel: 'मॉडेलची माहिती लोड करता आली नाही.',
+    errorFetchDataset: 'डेटासेटची माहिती लोड करता आली नाही.',
+    errorFetchVehicle: 'वाहनाचा तपशील लोड करता आला नाही.',
     errorSelectVehicle: 'विश्लेषण करण्यापूर्वी कृपया खरे वाहन रेकॉर्ड निवडा.',
     errorAnalysisFailed: 'वाहन विश्लेषण अयशस्वी झाले. कृपया बॅकएंड तपासा.',
+    errorReportFailed: 'वाहन अहवाल तयार करता आला नाही.',
     reportSuccess: 'वाहन आरोग्य अहवाल पीडीएफ यशस्वीरित्या तयार झाला!',
   },
 };
