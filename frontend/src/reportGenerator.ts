@@ -13,7 +13,7 @@ export interface VehicleReportData {
   timestamp?: string;
 }
 
-export function generateVehicleHealthReport(data: VehicleReportData): void {
+export function createVehicleHealthReport(data: VehicleReportData): jsPDF {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -80,9 +80,9 @@ export function generateVehicleHealthReport(data: VehicleReportData): void {
 
   doc.setFontSize(22);
   doc.setFont('helvetica', 'bold');
-  if (data.healthScore >= 75) {
+  if (data.healthScore >= 80) {
     doc.setTextColor(34, 160, 110); // Green
-  } else if (data.healthScore >= 50) {
+  } else if (data.healthScore >= 60) {
     doc.setTextColor(215, 140, 30); // Amber
   } else {
     doc.setTextColor(215, 60, 60); // Red
@@ -135,7 +135,7 @@ export function generateVehicleHealthReport(data: VehicleReportData): void {
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(70, 90, 115);
     doc.text('Feature Parameter', 20, currentY);
-    doc.text('Impact Weight', pageWidth - 45, currentY);
+    doc.text('SHAP Contribution', pageWidth - 45, currentY);
 
     currentY += 4;
     data.factors.slice(0, 6).forEach((factor) => {
@@ -153,7 +153,7 @@ export function generateVehicleHealthReport(data: VehicleReportData): void {
     doc.setFontSize(9);
     doc.setFont('helvetica', 'italic');
     doc.setTextColor(120, 140, 160);
-    doc.text('Global model features applied for anomaly baseline evaluation.', 20, currentY + 5);
+    doc.text('No per-vehicle SHAP contributions are available for this report.', 20, currentY + 5);
     currentY += 8;
   }
 
@@ -191,9 +191,7 @@ export function generateVehicleHealthReport(data: VehicleReportData): void {
     doc.setFontSize(9);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(70, 90, 110);
-    doc.text('• Routine scheduled preventive maintenance recommended based on normal wear-and-tear metrics.', 20, currentY);
-    currentY += 6;
-    doc.text('• Regularly verify fluid levels, ignition systems, and mechanical system tolerances.', 20, currentY);
+    doc.text('No recommendations are available for this prediction.', 20, currentY);
   }
 
   // Footer / Disclaimer
@@ -207,6 +205,9 @@ export function generateVehicleHealthReport(data: VehicleReportData): void {
   doc.text('Smart Vehicle Health Intelligence — Diagnostic insights are derived from ML model inference and statistical anomaly markers.', 15, footerY);
   doc.text('Confidential Fleet Intelligence Report', pageWidth - 55, footerY);
 
-  // Save the PDF
-  doc.save(`Vehicle_Health_Report_${data.vehicleId}.pdf`);
+  return doc;
+}
+
+export function generateVehicleHealthReport(data: VehicleReportData): void {
+  createVehicleHealthReport(data).save(`Vehicle_Health_Report_${data.vehicleId}.pdf`);
 }

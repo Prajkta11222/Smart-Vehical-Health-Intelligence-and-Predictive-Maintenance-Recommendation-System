@@ -1,128 +1,128 @@
 # Smart Vehicle Health Intelligence
 
-A software-only predictive maintenance platform built from the project's saved Random Forest and SHAP artifacts. It presents vehicle dataset analysis, maintenance probability, health score, explainability, and recommendations without claiming live sensor or OBD data.
+Local predictive-maintenance demonstration built around the saved Random Forest model, its matching preprocessing artifacts, and the project's vehicle dataset. FastAPI serves predictions, fleet health, recommendations, saved-model comparisons, and TreeSHAP explanations. The React interface also generates downloadable vehicle health reports.
 
-## Quick Start — One command
+This is a dataset/model demonstration, not live sensor or OBD telemetry.
+
+## Local startup
+
+After the one-time setup below, launch both services from the repository root:
 
 ```powershell
-# 1. Install Python dependencies (once)
-python -m pip install -r backend/requirements.txt
-
-# 2. Install Node dependencies and start everything
-npm install
 npm start
 ```
 
-`npm start` launches **both** services simultaneously in one terminal:
+- Web app: <http://localhost:5173>
+- FastAPI and interactive API docs: <http://localhost:8000/docs>
+- API health: <http://localhost:8000/api/v1/health>
 
-- 🔵 **API** → `http://localhost:8000` (FastAPI + uvicorn, auto-reload)
-- 🟣 **UI**  → `http://localhost:5173` (Vite dev server)
+The launcher uses an installed project virtual environment when available (set `PYTHON` to an interpreter path to choose one explicitly), starts FastAPI bound to localhost on port 8000, and starts Vite on localhost on port 5173. It does not install packages on each start. Press **Ctrl+C** to stop both services.
 
-API docs: `http://localhost:8000/docs`
+## One-time setup (Windows PowerShell)
 
-> Stop both servers at any time with **Ctrl + C**.
+Prerequisites: Python 3.11–3.13, Node.js 20.19 or newer, and npm 10 or newer.
 
----
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+npm install
+npm --prefix frontend install
+Copy-Item .env.example .env
+npm start
+```
 
-## Prerequisites
+The existing virtual environment can be reused instead. To select a particular interpreter:
 
-| Tool | Minimum version |
+```powershell
+$env:PYTHON = "D:\path\to\environment\Scripts\python.exe"
+npm start
+```
+
+The launcher only selects an interpreter that can import the required runtime packages. If Python reports missing packages, install `backend\requirements-dev.txt` into the intended environment and set `PYTHON` to that environment's interpreter.
+
+The frontend API URL defaults to `http://localhost:8000/api/v1`. To override it, set `VITE_API_BASE_URL` in `frontend\.env.local` before starting Vite.
+
+## Local configuration and data
+
+Copy `.env.example` to `.env` to override backend settings. Backend reads this file from the repository root; relative artifact and dataset paths are resolved from that root.
+
+| Variable | Local default / behavior |
 | --- | --- |
-| Python | 3.11+ |
-| Node.js | 18+ |
-| npm | 9+ |
+| `MODEL_DIR` | `drive-download-20260820T190522Z-1-001` |
+| `DATASET_PATH` | `flex_fuel_predictive_maintenance_dataset_augmented.csv` |
+| `DATABASE_URL` | Blank means the existing `vehicle_health.db` SQLite database |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` |
+| `LOG_LEVEL` | `INFO` |
 
----
+SQLite is used without PostgreSQL, Render, Docker, or other cloud services. Prediction history is stored in `vehicle_health.db`; it is not recreated or cleared by startup. `DATABASE_URL=disabled` intentionally disables history persistence.
 
-## Environment configuration
-
-Copy `.env.example` to `.env` and edit as needed:
-
-```powershell
-copy .env.example .env
-```
-
-| Variable | Purpose | Default |
-| --- | --- | --- |
-| `MODEL_DIR` | Path to the folder containing `final_selected_model.joblib` and `rf_xgb_preprocessor.joblib` | `./drive-download-20260820T190522Z-1-001` |
-| `DATASET_PATH` | Path to the raw CSV dataset (enables dataset exploration and vehicle analytics) | `./flex_fuel_predictive_maintenance_dataset_augmented.csv` |
-| `DATABASE_URL` | SQLAlchemy connection string for prediction history | SQLite fallback (`sqlite:///./vehicle_health.db`) or PostgreSQL |
-| `CORS_ORIGINS` | Comma-separated allowed origins | `http://localhost:5173,http://localhost` |
-
----
-
-## Docker (full stack production deployment)
-
-```powershell
-docker compose up --build
-```
-
-All three services start automatically:
-
-- 🐘 **Postgres** (`5432`) → Persistent database volume for prediction logs
-- 🔵 **FastAPI Backend** (`8000`) → High-performance inference API with auto-indexed dataset and ML models
-- 🌐 **Nginx Frontend** (`80` & `5173`) → Optimized React single-page app with built-in API reverse proxy
-
-Access the web UI at `http://localhost` or `http://localhost:5173`, and Swagger docs at `http://localhost:8000/docs`.
-
-## Render deployment
-
-The repository includes [`render.yaml`](render.yaml), which provisions a Python API, a static Vite frontend, and a managed PostgreSQL database. In Render, choose **New > Blueprint** and select this repository. The blueprint uses these production commands:
-
-- API build: `pip install -r backend/requirements.txt`
-- API start: `uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT`
-- Frontend build: `npm ci && npm run build` from `frontend/`
-
-The API loads the committed model and dataset artifacts using `MODEL_DIR` and `DATASET_PATH`. Render supplies `DATABASE_URL` from the managed database. The blueprint sets `CORS_ORIGINS` and `FRONTEND_URL` for the default service names; update those two values if you rename the frontend service or attach a custom domain. For a manual setup, define `VITE_API_BASE_URL` on the frontend at build time and include that frontend origin in the API CORS variables.
-
----
-
-## Development commands
-
-```powershell
-# Backend tests only
-cd backend
-python -m pytest tests/ -v
-
-# Frontend type check
-cd frontend
-npx tsc --noEmit
-
-# Frontend production build
-cd frontend
-npm run build
-
-# Backend only
-npm run start:backend
-
-# Frontend only
-npm run start:frontend
-```
-
----
+The configured model directory must contain the saved `final_selected_model.joblib` and matching `rf_xgb_preprocessor.joblib`. The health/recommendation, SHAP, comparison, and preprocessing artifacts are loaded from that directory. The raw dataset is needed for dataset statistics and for correctly associating saved test-set scores with actual vehicle IDs.
 
 ## Project structure
 
 ```text
-vehical/
-├── package.json               ← Root: npm start wires both services
+.
 ├── backend/
 │   ├── app/
-│   │   ├── main.py            ← FastAPI routes, artifact loader, prediction service
-│   │   └── db/                ← SQLAlchemy models and session helpers
-│   ├── requirements.txt       ← Production Python dependencies
-│   ├── requirements-dev.txt   ← Dev/test dependencies (pytest, httpx)
-│   ├── Dockerfile             ← Hardened image (non-root user, healthcheck)
-│   └── tests/                 ← API and health-score unit tests
+│   │   ├── main.py                 FastAPI routes, artifact loading, prediction and report data
+│   │   └── db/                     SQLAlchemy models and SQLite/PostgreSQL session handling
+│   ├── requirements.txt            Runtime Python dependencies
+│   ├── requirements-dev.txt        Runtime dependencies plus pytest/httpx
+│   └── tests/                      API, model, scoring, SHAP and persistence tests
 ├── frontend/
-│   ├── src/
-│   │   ├── App.tsx            ← Main React application
-│   │   └── styles.css         ← Global styles
-│   ├── vite.config.ts         ← Vite + React plugin config
-│   └── index.html             ← HTML entry point
-├── docker-compose.yml         ← Full stack Docker orchestration
-├── drive-download-*/          ← ML artifacts (models, SHAP, health scores)
-└── .env.example               ← Environment variable template
+│   ├── src/App.tsx                 React screens and API integration
+│   ├── src/reportGenerator.ts     jsPDF vehicle-report generation
+│   ├── src/translations.ts        English, Hindi and Marathi UI text
+│   └── vite.config.ts             Vite development and production build settings
+├── scripts/python-runner.cjs      Selects the Python environment for root npm scripts
+├── drive-download-20260820T190522Z-1-001/
+│   └── Saved Random Forest, preprocessing, SHAP, scores and comparison artifacts
+├── drive-download-20260820T191405Z-1-001/
+│   └── Deployment metadata and duplicate copies of selected saved artifacts
+├── flex_fuel_predictive_maintenance_dataset_augmented.csv
+├── vehicle_health.db              Local prediction history (ignored by Git)
+├── package.json                   Root one-command startup and validation scripts
+└── .env.example                   Backend local configuration template
 ```
 
-Health score is `100 - maintenance_probability × 100`, matching the training implementation. The original prototype (`Predictive Mainainance Frontend.html`) remains untouched for reference.
+The model is loaded from saved artifacts; startup does not retrain it. Health score is `100 - (maintenance_probability × 100)`, clamped to 0–100. The `/model/info` API and Model Information screen use the saved Random Forest, XGBoost, and CatBoost comparison results rather than rerunning training.
+
+## API
+
+All API responses use `{ success, data, error, meta }`. Main routes:
+
+- `GET /api/v1/health`
+- `GET /api/v1/dashboard/summary`
+- `GET /api/v1/vehicles?page=1&page_size=25&search=`
+- `GET /api/v1/vehicles/{vehicle_id}` and `GET /api/v1/vehicles/{vehicle_id}/health-score`
+- `GET /api/v1/vehicles/{vehicle_id}/recommendations` and `GET /api/v1/vehicles/{vehicle_id}/shap`
+- `POST /api/v1/predict`
+- `GET /api/v1/predictions/history` and `/api/v1/predictions/history/{id}/report`
+- `GET /api/v1/shap/global`, `/api/v1/shap/dependence`, and `/api/v1/model/info`
+- `GET /api/v1/dataset/summary`
+
+Prediction input includes all 44 numeric model fields under `values` plus the categorical fields at the top level. See `API.md` and `backend/app/main.py` for request fields and response details.
+
+## Checks
+
+```powershell
+npm test
+npm run build
+```
+
+The backend tests use and remove a uniquely named temporary SQLite database, so they do not write to the local prediction-history database.
+
+## Troubleshooting
+
+- **Port 8000 or 5173 is occupied:** stop the process using that port, then run `npm start` again. The local servers intentionally bind to localhost.
+- **Backend says packages are missing:** install `backend\requirements-dev.txt` in the same environment selected with `PYTHON`.
+- **API reports missing ML artifacts:** verify `MODEL_DIR` points to the matching saved model and preprocessor files; do not move or replace one without the other.
+- **Vehicle or dataset endpoints report unavailable:** verify `DATASET_PATH` points to the original CSV and that its `Vehicle_ID` and `Need_Maintenance` columns are present.
+- **Prediction history is unavailable:** check `DATABASE_URL`; blank selects local SQLite. The app does not require PostgreSQL for local use.
+- **Frontend cannot reach the API:** verify both local URLs above, then check `CORS_ORIGINS` in `.env`.
+- **PDF download does not appear:** allow downloads for `localhost` in the browser and retry from a vehicle or history report button.
+
+## Optional container/deployment files
+
+`docker-compose.yml`, the Dockerfiles, and `render.yaml` remain for existing deployment workflows. They are not used by `npm start` and are not required for a local college demonstration.

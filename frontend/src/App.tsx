@@ -29,7 +29,7 @@ import {
 import { translations, Language } from './translations';
 import { generateVehicleHealthReport } from './reportGenerator';
 
-const API = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api/v1';
+const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
 
 type Summary = {
   total_vehicles: number;
@@ -56,14 +56,18 @@ type Prediction = {
   probability_yes: number;
   health_score: number;
   health_status: string;
+  explanation: Explanation;
+  recommendations: Recommendation[];
+  history_saved?: boolean;
 };
 
 type HistoryItem = {
   id: number;
-  vehicle_id: string;
+  vehicle_id: string | null;
   prediction: string;
   probability_yes: number;
   health_score: number;
+  health_status: string;
   created_at: string;
 };
 
@@ -72,6 +76,28 @@ type Recommendation = {
   Recommended_Action: string;
   Recommendation: string;
   Risk_Level: string;
+};
+
+type ShapFeature = {
+  Feature: string;
+  SHAP_Value: number;
+  Absolute_SHAP: number;
+};
+
+type Explanation = {
+  base_value: number;
+  probability_yes: number;
+  features: ShapFeature[];
+};
+
+type ModelComparison = {
+  Model: string;
+  Accuracy: number;
+  Precision: number;
+  Recall: number;
+  'F1 Score': number;
+  'ROC-AUC': number;
+  'Training Time': number;
 };
 
 type ModelInfo = {
@@ -84,6 +110,7 @@ type ModelInfo = {
   roc_auc?: number;
   training_time?: number;
   selection_criterion?: string;
+  model_comparison?: ModelComparison[];
 };
 
 type DatasetInfo = {
@@ -173,13 +200,14 @@ export function App() {
   const [toast, setToast] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
   const [prediction, setPrediction] = useState<Prediction | null>(null);
   const [shap, setShap] = useState<any[]>([]);
+  const [localShap, setLocalShap] = useState<ShapFeature[]>([]);
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
-  const [recVehicleId, setRecVehicleId] = useState<string>('FFV2-000000');
+  const [recVehicleId, setRecVehicleId] = useState<string>('');
   const [vehicleRecs, setVehicleRecs] = useState<Recommendation[]>([]);
   const [modelData, setModelData] = useState<ModelInfo | null>(null);
   const [datasetData, setDatasetData] = useState<DatasetInfo | null>(null);
 
-  const [paramValues, setParamValues] = useState<Record<string, number>>({});
+  const [paramValues, setParamValues] = useState<Record<string, number | null>>({});
   const [paramCategories, setParamCategories] = useState<Record<string, any>>({
     Vehicle_Model: 'Car',
     Fuel_System_Material_Compatibility: 'Standard',
@@ -197,6 +225,12 @@ export function App() {
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isLoadingRecs, setIsLoadingRecs] = useState(false);
 
+  const clearCurrentPrediction = () => {
+    setPrediction(null);
+    setLocalShap([]);
+    setRecommendations([]);
+  };
+
   // Apply Theme
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -211,16 +245,9 @@ export function App() {
   // Initial Data Load
   useEffect(() => {
     setIsLoadingSummary(true);
-    Promise.all([
-      request<Summary>('/dashboard/summary'),
-      request<Vehicle[]>('/vehicles?page_size=50'),
-    ])
-      .then(([nextSummary, nextVehicles]) => {
+    request<Summary>('/dashboard/summary')
+      .then((nextSummary) => {
         setSummary(nextSummary);
-        setVehicles(nextVehicles);
-        if (nextVehicles.length > 0 && !selected) {
-          setSelected(nextVehicles[0]);
-        }
       })
       .catch((err) => {
         setToast({ type: 'error', message: err.message || t.errorFetchSummary });
@@ -230,6 +257,28 @@ export function App() {
       });
   }, [t.errorFetchSummary]);
 
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      request<Vehicle[]>(`/vehicles?page_size=50&search=${encodeURIComponent(query.trim())}`)
+        .then((nextVehicles) => {
+          if (!active) return;
+          setVehicles(nextVehicles);
+          if (nextVehicles.length > 0) {
+            setSelected((current) => current || nextVehicles[0]);
+            setRecVehicleId((current) => current || nextVehicles[0].Vehicle_ID);
+          }
+        })
+        .catch((err) => {
+          if (active) setToast({ type: 'error', message: err.message || t.errorFetchVehicle });
+        });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
   // Load History
   const loadHistory = () => {
     setIsLoadingHistory(true);
@@ -237,8 +286,8 @@ export function App() {
       .then((items) => {
         setHistory(items || []);
       })
-      .catch(() => {
-        setHistory([]);
+      .catch((err) => {
+        setToast({ type: 'error', message: err.message || t.errorFetchHistory });
       })
       .finally(() => {
         setIsLoadingHistory(false);
@@ -248,12 +297,13 @@ export function App() {
   // Load Specific Recommendations for Vehicle
   const loadVehicleRecs = (vid: string) => {
     setIsLoadingRecs(true);
-    request<Recommendation[]>(`/vehicles/${vid}/recommendations`)
+    request<Recommendation[]>(`/vehicles/${encodeURIComponent(vid)}/recommendations`)
       .then((recs) => {
         setVehicleRecs(recs || []);
       })
-      .catch(() => {
+      .catch((err) => {
         setVehicleRecs([]);
+        setToast({ type: 'error', message: err.message || t.errorFetchRecommendations });
       })
       .finally(() => {
         setIsLoadingRecs(false);
@@ -267,15 +317,15 @@ export function App() {
     } else if (page === 'SHAP analysis' && shap.length === 0) {
       request<any[]>('/shap/global')
         .then(setShap)
-        .catch(() => setToast({ type: 'error', message: t.errorFetchShap }));
+        .catch((err) => setToast({ type: 'error', message: err.message || t.errorFetchShap }));
     } else if (page === 'Model information' && !modelData) {
       request<ModelInfo>('/model/info')
         .then(setModelData)
-        .catch(() => {});
+        .catch((err) => setToast({ type: 'error', message: err.message || t.errorFetchModel }));
     } else if (page === 'Dataset information' && !datasetData) {
       request<DatasetInfo>('/dataset/summary')
         .then(setDatasetData)
-        .catch(() => {});
+        .catch((err) => setToast({ type: 'error', message: err.message || t.errorFetchDataset }));
     } else if (page === 'Recommendations') {
       loadVehicleRecs(recVehicleId);
     }
@@ -294,23 +344,32 @@ export function App() {
 
   // Synchronize parameter values when a vehicle is selected
   useEffect(() => {
-    if (selected) {
-      request<Vehicle>(`/vehicles/${selected.Vehicle_ID}`)
-        .then((detail) => {
+    if (!selected) return;
+    let active = true;
+    clearCurrentPrediction();
+    setParamValues({});
+    setActivePreset(null);
+    request<Vehicle>(`/vehicles/${encodeURIComponent(selected.Vehicle_ID)}`)
+      .then((detail) => {
+          if (!active) return;
           if (detail.raw_values) {
-            setParamValues(detail.raw_values as Record<string, number>);
+            setParamValues(detail.raw_values);
           }
           if (detail.raw_categories) {
             setParamCategories(detail.raw_categories);
           }
-          setActivePreset(null);
-        })
-        .catch(() => {});
-    }
+      })
+      .catch((err) => {
+          if (active) setToast({ type: 'error', message: err.message || t.errorFetchVehicle });
+      });
+    return () => {
+      active = false;
+    };
   }, [selected?.Vehicle_ID]);
 
   // Apply Demonstration Presets
   const applyPreset = (presetName: string) => {
+    clearCurrentPrediction();
     setActivePreset(presetName);
     setShowParamTuner(true);
     if (presetName === 'healthy') {
@@ -361,6 +420,7 @@ export function App() {
     if (isPredicting) return;
     setToast(null);
     setPrediction(null);
+    setLocalShap([]);
     setRecommendations([]);
     setIsPredicting(true);
 
@@ -391,16 +451,9 @@ export function App() {
         }),
       });
 
-      const [globalShap, savedRecommendations] = await Promise.all([
-        request<any[]>('/shap/global').catch(() => []),
-        selected
-          ? request<Recommendation[]>(`/vehicles/${selected.Vehicle_ID}/recommendations`).catch(() => [])
-          : Promise.resolve([]),
-      ]);
-
       setPrediction(result);
-      setShap(globalShap || []);
-      setRecommendations(savedRecommendations || []);
+      setLocalShap(result.explanation.features);
+      setRecommendations(result.recommendations);
       setToast({ type: 'success', message: `${vid} evaluated successfully!` });
       loadHistory();
     } catch (cause) {
@@ -414,7 +467,7 @@ export function App() {
   };
 
   // Generate and Download PDF Report
-  const handleDownloadPdf = (targetVehicle?: Vehicle | null, predData?: Prediction | null) => {
+  const handleDownloadPdf = async (targetVehicle?: Vehicle | null, predData?: Prediction | null) => {
     const v = targetVehicle || selected;
     if (!v) {
       setToast({ type: 'error', message: t.noVehicleSelected });
@@ -430,23 +483,75 @@ export function App() {
       : 'No';
     const reportProb = predData ? predData.probability_yes : v.Maintenance_Probability;
 
-    generateVehicleHealthReport({
-      vehicleId: v.Vehicle_ID,
-      vehicleModel: v.Vehicle_Model,
-      mileage: v.Total_Mileage_km,
-      healthScore: reportScore,
-      healthStatus: reportStatus,
-      prediction: reportPred,
-      probabilityYes: reportProb,
-      factors: shap.map((s) => ({ feature: s.Feature, impact: s.Mean_Absolute_SHAP })),
-      recommendations: recommendations.map((r) => ({
-        action: r.Recommended_Action,
-        recommendation: r.Recommendation,
-        priority: r.Risk_Level || r.Priority,
-      })),
-    });
+    try {
+      const [explanation, vehicleRecommendations] = predData?.explanation
+        ? [predData.explanation, predData.recommendations]
+        : await Promise.all([
+            request<Explanation>(`/vehicles/${encodeURIComponent(v.Vehicle_ID)}/shap`),
+            request<Recommendation[]>(`/vehicles/${encodeURIComponent(v.Vehicle_ID)}/recommendations`),
+          ]);
 
-    setToast({ type: 'success', message: t.reportSuccess });
+      generateVehicleHealthReport({
+        vehicleId: v.Vehicle_ID,
+        vehicleModel: v.Vehicle_Model,
+        mileage: v.Total_Mileage_km,
+        healthScore: reportScore,
+        healthStatus: reportStatus,
+        prediction: reportPred,
+        probabilityYes: reportProb,
+        factors: explanation.features.map((feature) => ({
+          feature: feature.Feature,
+          impact: feature.SHAP_Value,
+        })),
+        recommendations: vehicleRecommendations.map((recommendation) => ({
+          action: recommendation.Recommended_Action,
+          recommendation: recommendation.Recommendation,
+          priority: recommendation.Risk_Level || recommendation.Priority,
+        })),
+      });
+      setToast({ type: 'success', message: t.reportSuccess });
+    } catch (cause) {
+      setToast({
+        type: 'error',
+        message: cause instanceof Error ? cause.message : t.errorReportFailed,
+      });
+    }
+  };
+
+  const handleDownloadHistoryPdf = async (row: HistoryItem) => {
+    try {
+      const report = await request<Prediction & {
+        vehicle_id: string | null;
+        vehicle_model: string;
+        mileage: number | null;
+        created_at: string;
+      }>(`/predictions/history/${row.id}/report`);
+      generateVehicleHealthReport({
+        vehicleId: report.vehicle_id || 'Unspecified vehicle',
+        vehicleModel: report.vehicle_model,
+        mileage: report.mileage ?? undefined,
+        healthScore: report.health_score,
+        healthStatus: report.health_status,
+        prediction: report.prediction,
+        probabilityYes: report.probability_yes,
+        timestamp: new Date(report.created_at).toLocaleString(),
+        factors: report.explanation.features.map((feature) => ({
+          feature: feature.Feature,
+          impact: feature.SHAP_Value,
+        })),
+        recommendations: report.recommendations.map((recommendation) => ({
+          action: recommendation.Recommended_Action,
+          recommendation: recommendation.Recommendation,
+          priority: recommendation.Risk_Level || recommendation.Priority,
+        })),
+      });
+      setToast({ type: 'success', message: t.reportSuccess });
+    } catch (cause) {
+      setToast({
+        type: 'error',
+        message: cause instanceof Error ? cause.message : t.errorReportFailed,
+      });
+    }
   };
 
   const navItems = [
@@ -559,12 +664,13 @@ export function App() {
                     <label>{label}</label>
                     <input
                       type="number"
-                      value={paramValues[key] !== undefined ? paramValues[key] : ''}
+                      value={paramValues[key] ?? ''}
                       onChange={(e) => {
                         const val = parseFloat(e.target.value);
+                        clearCurrentPrediction();
                         setParamValues((prev) => ({
                           ...prev,
-                          [key]: isNaN(val) ? 0 : val,
+                          [key]: Number.isNaN(val) ? null : val,
                         }));
                         setActivePreset(null);
                       }}
@@ -629,16 +735,19 @@ export function App() {
                 <section className="result-section">
                   <div className="eyebrow">{t.topShapFactors}</div>
                   <h4>{t.whyThisPrediction}</h4>
-                  {shap.slice(0, 5).map((item: any) => (
+                  {localShap.slice(0, 5).map((item) => (
                     <div className="factor" key={item.Feature}>
                       <span>
                         {String(item.Feature || '')
                           .replace(/^(numeric__|categorical__)/, '')
                           .replace(/_/g, ' ')}
                       </span>
-                      <b>{Number(item.Mean_Absolute_SHAP || 0).toFixed(4)}</b>
+                      <b>{item.SHAP_Value >= 0 ? '+' : ''}{item.SHAP_Value.toFixed(4)}</b>
                     </div>
                   ))}
+                  {localShap.length === 0 && (
+                    <p className="muted">Run an analysis to view this vehicle's SHAP contributions.</p>
+                  )}
                 </section>
 
                 <section className="result-section">
@@ -703,7 +812,7 @@ export function App() {
                   {history.map((row, idx) => (
                     <tr key={row.id || idx}>
                       <td>{idx + 1}</td>
-                      <td className="mono">{row.vehicle_id || 'Fleet Vehicle'}</td>
+                      <td className="mono">{row.vehicle_id || 'Unspecified vehicle'}</td>
                       <td>
                         <StatusBadge
                           value={row.prediction === 'Yes' ? t.needsMaintenance : t.noMaintenance}
@@ -718,20 +827,7 @@ export function App() {
                           style={{ padding: '4px 8px', fontSize: '11px' }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            generateVehicleHealthReport({
-                              vehicleId: row.vehicle_id || `Vehicle-${idx + 1}`,
-                              healthScore: row.health_score,
-                              healthStatus:
-                                row.health_score >= 75
-                                  ? 'Good'
-                                  : row.health_score >= 50
-                                  ? 'Fair'
-                                  : 'Critical',
-                              prediction: row.prediction,
-                              probabilityYes: row.probability_yes,
-                              timestamp: new Date(row.created_at).toLocaleString(),
-                            });
-                            setToast({ type: 'success', message: t.reportSuccess });
+                            void handleDownloadHistoryPdf(row);
                           }}
                         >
                           <Download size={13} /> PDF
@@ -901,7 +997,7 @@ export function App() {
             </div>
           ) : (
             <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              No explicit component alert for {recVehicleId}. Vehicle is operating within optimal tolerance limits.
+              No recommendation data is available for {recVehicleId}.
             </div>
           )}
         </section>
@@ -909,16 +1005,21 @@ export function App() {
     }
 
     if (page === 'SHAP analysis') {
+      const local = localShap.length > 0;
+      const shapFeatures = local ? localShap : shap;
       return (
         <section className="panel">
           <div className="eyebrow">{t.shapAnalysis}</div>
-          <h3>Global Feature Importance (SHAP)</h3>
+          <h3>{local ? 'Selected Vehicle SHAP Contributions' : 'Global Feature Importance (SHAP)'}</h3>
           <p className="panel-copy">
-            SHAP (SHapley Additive exPlanations) values quantify the directional contribution of each vehicle feature to the Random Forest maintenance prediction.
+            {local
+              ? 'Positive values increase the predicted maintenance probability; negative values reduce it.'
+              : 'Mean absolute TreeSHAP values summarize feature importance across the saved evaluation sample.'}
           </p>
           <div className="shap-list">
-            {shap.slice(0, 20).map((item: any) => {
-              const value = Number(item.Mean_Absolute_SHAP || 0);
+            {shapFeatures.slice(0, 20).map((item: any) => {
+              const value = Number(local ? item.SHAP_Value : item.Mean_Absolute_SHAP);
+              const magnitude = Math.abs(value);
               return (
                 <div className="shap-row" key={item.Feature}>
                   <span>
@@ -926,13 +1027,16 @@ export function App() {
                       .replace(/^(numeric__|categorical__)/, '')
                       .replace(/_/g, ' ')}
                   </span>
-                  <b>{value.toFixed(4)}</b>
+                  <b>{local && value > 0 ? '+' : ''}{value.toFixed(4)}</b>
                   <i>
-                    <em style={{ width: `${Math.min(100, value * 2500)}%` }} />
+                    <em style={{ width: `${Math.min(100, magnitude * 2500)}%` }} />
                   </i>
                 </div>
               );
             })}
+            {shapFeatures.length === 0 && (
+              <p className="muted">No SHAP values are available. Confirm that the saved SHAP artifacts loaded successfully.</p>
+            )}
           </div>
         </section>
       );
@@ -1025,33 +1129,23 @@ export function App() {
             </div>
             <div className="result">
               <span>Accuracy</span>
-              <strong>
-                {modelData?.accuracy ? `${(modelData.accuracy * 100).toFixed(2)}%` : '97.91%'}
-              </strong>
+              <strong>{modelData?.accuracy != null ? `${(modelData.accuracy * 100).toFixed(2)}%` : '—'}</strong>
             </div>
             <div className="result">
               <span>Precision</span>
-              <strong>
-                {modelData?.precision ? `${(modelData.precision * 100).toFixed(2)}%` : '98.74%'}
-              </strong>
+              <strong>{modelData?.precision != null ? `${(modelData.precision * 100).toFixed(2)}%` : '—'}</strong>
             </div>
             <div className="result">
               <span>Recall</span>
-              <strong>
-                {modelData?.recall ? `${(modelData.recall * 100).toFixed(2)}%` : '97.00%'}
-              </strong>
+              <strong>{modelData?.recall != null ? `${(modelData.recall * 100).toFixed(2)}%` : '—'}</strong>
             </div>
             <div className="result">
               <span>F1 Score</span>
-              <strong>
-                {modelData?.f1_score ? `${(modelData.f1_score * 100).toFixed(2)}%` : '97.86%'}
-              </strong>
+              <strong>{modelData?.f1_score != null ? `${(modelData.f1_score * 100).toFixed(2)}%` : '—'}</strong>
             </div>
             <div className="result">
               <span>ROC-AUC</span>
-              <strong>
-                {modelData?.roc_auc ? modelData.roc_auc.toFixed(4) : '0.9983'}
-              </strong>
+              <strong>{modelData?.roc_auc != null ? modelData.roc_auc.toFixed(4) : '—'}</strong>
             </div>
             <div className="result">
               <span>Selection Criterion</span>
@@ -1059,9 +1153,39 @@ export function App() {
             </div>
             <div className="result">
               <span>Explainability Engine</span>
-              <strong>TreeSHAP Global</strong>
+              <strong>TreeSHAP Global + Local</strong>
             </div>
           </div>
+          {modelData?.model_comparison && (
+            <div className="table-wrap" style={{ marginTop: '24px' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Saved model</th>
+                    <th>Accuracy</th>
+                    <th>Precision</th>
+                    <th>Recall</th>
+                    <th>F1</th>
+                    <th>ROC-AUC</th>
+                    <th>Training time (s)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {modelData.model_comparison.map((comparison) => (
+                    <tr key={comparison.Model}>
+                      <td>{comparison.Model}</td>
+                      <td>{(comparison.Accuracy * 100).toFixed(2)}%</td>
+                      <td>{(comparison.Precision * 100).toFixed(2)}%</td>
+                      <td>{(comparison.Recall * 100).toFixed(2)}%</td>
+                      <td>{(comparison['F1 Score'] * 100).toFixed(2)}%</td>
+                      <td>{comparison['ROC-AUC'].toFixed(4)}</td>
+                      <td>{comparison['Training Time'].toFixed(2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       );
     }
@@ -1077,27 +1201,27 @@ export function App() {
           <div className="result-grid" style={{ marginTop: '20px' }}>
             <div className="result">
               <span>Total Dataset Records</span>
-              <strong>{datasetData?.records ? datasetData.records.toLocaleString() : '120,000'}</strong>
+              <strong>{datasetData ? datasetData.records.toLocaleString() : '—'}</strong>
             </div>
             <div className="result">
               <span>Numeric Features</span>
-              <strong>{datasetData?.numeric_features || 45} Features</strong>
+              <strong>{datasetData ? `${datasetData.numeric_features} Features` : '—'}</strong>
             </div>
             <div className="result">
               <span>Categorical Types</span>
-              <strong>{datasetData?.categorical_features || 11} Types</strong>
+              <strong>{datasetData ? `${datasetData.categorical_features} Types` : '—'}</strong>
             </div>
             <div className="result">
               <span>Duplicate Rows</span>
-              <strong>{datasetData?.duplicates ?? 0} (Clean)</strong>
+              <strong>{datasetData ? `${datasetData.duplicates}` : '—'}</strong>
             </div>
             <div className="result">
               <span>Class: No Maintenance</span>
-              <strong>{datasetData?.target?.No?.toLocaleString() || '60,833 (50.7%)'}</strong>
+              <strong>{datasetData ? datasetData.target.No.toLocaleString() : '—'}</strong>
             </div>
             <div className="result">
               <span>Class: Need Maintenance</span>
-              <strong>{datasetData?.target?.Yes?.toLocaleString() || '59,167 (49.3%)'}</strong>
+              <strong>{datasetData ? datasetData.target.Yes.toLocaleString() : '—'}</strong>
             </div>
           </div>
         </section>
